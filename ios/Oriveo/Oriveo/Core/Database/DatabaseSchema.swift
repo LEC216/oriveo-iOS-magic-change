@@ -290,6 +290,49 @@ enum DatabaseSchema {
             // Studio works: four empty local tables (studio_data_model.v1 localTables).
             try StudioWorkSchema.createTables(in: db)
         }
+        migrator.registerMigration("v49_workspace_projects") { db in
+            // Project workspaces are local to this session partition. Deleting a project cascades only to its project-scoped records.
+            try db.execute(sql: """
+                CREATE TABLE workspace_project (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    repositoryURL TEXT,
+                    defaultBranch TEXT NOT NULL DEFAULT 'main',
+                    createdAt REAL NOT NULL,
+                    updatedAt REAL NOT NULL
+                )
+                """)
+            try db.execute(sql: "CREATE INDEX idx_workspace_project_updatedAt ON workspace_project(updatedAt DESC)")
+            try db.execute(sql: """
+                ALTER TABLE conversation
+                ADD COLUMN scope TEXT NOT NULL DEFAULT 'public'
+                CHECK (scope IN ('public', 'project'))
+                """)
+            try db.execute(sql: """
+                ALTER TABLE conversation
+                ADD COLUMN projectID TEXT REFERENCES workspace_project(id) ON DELETE CASCADE
+                """)
+            try db.execute(sql: """
+                CREATE INDEX idx_conversation_scope_project
+                ON conversation(scope, projectID, updatedAt DESC)
+                """)
+        }
+        migrator.registerMigration("v50_scoped_memory_items") { db in
+            // Existing memory remains public. Project memory is explicitly keyed to one workspace and is removed with that project.
+            try db.execute(sql: """
+                ALTER TABLE memory_item
+                ADD COLUMN scopeType TEXT NOT NULL DEFAULT 'public'
+                CHECK (scopeType IN ('public', 'project'))
+                """)
+            try db.execute(sql: """
+                ALTER TABLE memory_item
+                ADD COLUMN scopeID TEXT REFERENCES workspace_project(id) ON DELETE CASCADE
+                """)
+            try db.execute(sql: """
+                CREATE INDEX idx_memory_item_scope
+                ON memory_item(scopeType, scopeID, status)
+                """)
+        }
         return migrator
     }
 
