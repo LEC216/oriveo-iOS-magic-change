@@ -51,7 +51,7 @@ struct MemoryItemRepositoryTests {
         #expect(project.name == "Oriveo App")
         #expect(project.defaultBranch == "develop")
         #expect(try store.fetch(id: project.id) == project)
-        #expect(try store.fetchAll().map(\\.id) == [project.id])
+        #expect(try store.fetchAll().map(\.id) == [project.id])
 
         try store.update(
             id: project.id,
