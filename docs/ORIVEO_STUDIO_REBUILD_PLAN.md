@@ -1,0 +1,75 @@
+# Oriveo Studio iOS 重构计划
+
+## 已确认的产品决策
+
+- 产品显示名称：Oriveo Studio。
+- Bundle Identifier 保持 `ai.oriveo.community`，不得修改。
+- 原有 URL Scheme、备份 UTI、Keychain 服务标识和多窗口活动标识保持兼容。
+- 全新视觉方向：现代 AI 工作台，简洁、易读，兼容浅色和深色模式。
+- App 图标方向：纯白底、黑色大写 E，简洁几何轨迹；iOS 图标由系统裁切圆角，不在源图中绘制圆角蒙版。
+- 不实现跨设备云同步；保留本地数据库和手动备份/恢复。
+- 原有功能必须保留，新增项目工作区与公共聊天严格隔离。
+
+## 当前源码审查发现
+
+### 应用与 UI
+
+- iOS 客户端是原生 SwiftUI 应用，入口为 `ios/Oriveo/Oriveo/OriveoApp.swift`。
+- 根导航在 `Features/App/AppRootView.swift`。
+- 现有主页为 `Features/Home/HomeView.swift`。
+- 聊天主界面为 `Features/Chat/ChatView.swift`，消息列表另有 UIKit/ChatLayout 实现；UI 重构应优先替换外层导航与页面布局，保留成熟消息渲染、流式输出、附件和工具交互。
+- 当前工程已有多窗口 Scene 支持，聊天窗口身份通过 `WindowOpenRequest` 传递；重构必须保留并兼容。
+
+### 本地数据与记忆
+
+- 数据库使用 GRDB/SQLite，数据库文件名为 `oriveo.sqlite`，迁移集中在 `Core/Database/DatabaseSchema.swift`。
+- 聊天数据通过 `ConversationStore` 访问，模型为 `ConversationSummary` / `ConversationRecord`。
+- 当前已有按本地 session partition 分区的数据库与文件存储机制；不要将它误认为项目隔离。项目隔离仍需在单个工作区数据库内显式建模。
+- 现有 MemoryItemStore 将记忆保存在当前 partition 的 `memory_item` 表，且现有 MemoryItemsCache 按 partition 观察；当前语义是账户/本地分区级记忆，不等同于项目级记忆。
+- ChatManager 负责上下文组装和发送路径。新增项目记忆必须在请求上下文组装入口按 scope 过滤，不能仅靠 UI 隐藏。
+- 现有项目没有商业版 Firebase 云同步；Community Edition 是 local-first，数据保存在本地，支持手动导出/导入备份。不要为移除云同步而删除现有本地数据能力。
+
+## 目标数据模型（实施前需补充迁移测试）
+
+- `workspace_project`：项目 ID、名称、仓库 URL、默认分支、GitHub 凭据引用、创建/更新时间。
+- `conversation.scope`：明确区分 `project` 与 `public`，不以空 projectID 单独推断全部权限。
+- `conversation.projectID`：项目聊天必填并关联项目；公共聊天必须为空。
+- `memory_item.scopeType/scopeID`：至少支持全局公共聊天记忆与项目记忆；项目记忆只允许在对应 projectID 下读取。
+- 聊天窗口仍是 conversation 实体；一个项目可有多个 conversation，项目共享记忆通过 project scope 检索。
+- GitHub Token 仅存 Keychain；SQLite 仅保存凭据引用，不保存明文 Token。
+- 删除项目前确认；提供是否同时删除项目聊天/记忆/附件的清晰策略，并避免误删公共数据。
+- 删除单个聊天不得删除项目共享记忆。
+
+## 安全与隔离不变量
+
+1. 公共聊天请求只读取 public scope，不得读取任何项目记忆、项目提示词或仓库上下文。
+2. 项目聊天只能读取当前 projectID 的记忆和仓库配置。
+3. 切换聊天或模型不能改变 conversation 的 projectID/scope。
+4. 所有数据库查询、记忆检索、上下文组装和 GitHub 工具调用都必须校验 scope/projectID。
+5. 项目删除、导入备份和数据库迁移必须有事务与回滚/恢复测试。
+6. Token 不进入日志、提示词、备份明文或普通 UserDefaults。
+
+## 分阶段交付
+
+1. 完成 iOS 功能清单、现有数据流和回归测试基线。
+2. 设计系统与导航重构：工作台主页、项目列表、项目详情、聊天列表、公共聊天入口。
+3. 数据库迁移：项目实体、conversation scope、项目记忆 scope，并提供旧数据迁移与回滚验证。
+4. 多聊天与共享记忆：同项目跨聊天检索；公共空间独立。
+5. 模型切换：聊天中切换 provider/model，保留同一 conversation 历史并验证不同 provider 的上下文适配。
+6. GitHub：仓库绑定、Token 安全存储、文件浏览/修改、分支/提交、构建触发与结果查看。
+7. 品牌与交付：应用显示名、白底黑 E 图标、构建工作流、IPA。
+8. 全量回归：现有功能测试、新增隔离测试、iPhone 实机验证。
+
+## 当前已完成
+
+- 创建并使用分支 `redesign/oriveo-studio-ios`，不直接修改 main。
+- iOS `Info.plist` 已增加桌面显示名称 `Oriveo Studio`。
+- Bundle Identifier 保持 `ai.oriveo.community`。
+
+## 尚未完成 / 不得误报
+
+- 新 AppIcon PNG 尚未写入仓库。
+- 新工作台 UI 尚未实现。
+- 项目实体、项目级记忆、公共聊天隔离尚未实现。
+- GitHub 项目集成尚未实现。
+- iOS 构建与 IPA 尚未执行。
