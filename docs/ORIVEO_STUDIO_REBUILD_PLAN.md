@@ -100,3 +100,11 @@
 ### 验证状态
 - GitHub API 已确认镜像仓库公开、tag 和 Release 资产存在。
 - 尚未在 Codemagic 中实际完成 Swift Package 下载、checksum 校验和 iOS 编译；不得标记为构建通过。
+
+
+## Codemagic unit-test log review (2026-12-25)
+- Reviewed the full `run_ios_unit_tests 2.log`: Swift Package resolution completed, and Xcode proceeded to compile the app and test targets.
+- Exactly one compiler error was reported: `OriveoTests/Core/MemoryItemRepositoryTests.swift:54:43`, malformed key-path syntax `\\.id` (double escaped).
+- Fixed to valid Swift key-path syntax `\.id` in commit `65ab403318e3290bf3c3bcd492eab745be620ffb`.
+- The log also contains numerous Swift concurrency/actor-isolation and minor unused-value warnings. They did not stop this run, but should be tracked and addressed before enabling Swift 6 language mode.
+- The test run ended with `TEST FAILED` because the test target did not compile; test cases did not execute. A fresh Codemagic run is required to verify the fix.
