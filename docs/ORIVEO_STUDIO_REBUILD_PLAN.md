@@ -64,6 +64,9 @@
 
 - 数据库迁移 v49：新增本地 workspace_project 表，并为 conversation 增加 public/project scope 与 projectID 外键；旧会话安全默认为 public。
 - 数据库迁移 v50：为 memory_item 增加 public/project scope 与 projectID 外键；旧记忆安全默认为 public。
+- MemoryItemStore 已提供显式 scope 读写、按 scope 观察；旧 all()/item()/observe() 路径仅访问 public scope。
+- 公共记忆同步队列、同步状态读取和写回均限定 public scope，项目记忆不会混入旧的公共同步流程。
+- 已添加项目 CRUD、项目记忆可见性及删除级联测试；测试已提交，等待 macOS CI 执行。
 - 数据库 CHECK 约束拒绝不完整的 scope/projectID 组合；删除项目会级联清理该项目会话与项目记忆。
 - 新增 WorkspaceProjectStore：本地项目列表、创建、更新、删除；模型不保存 GitHub Token。
 
