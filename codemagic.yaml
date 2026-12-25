@@ -8,7 +8,7 @@ workflows:
       vars:
         PROJECT: ios/Oriveo/Oriveo.xcodeproj
         SCHEME: Oriveo
-        SIMULATOR: iPhone 17 Pro
+        SIMULATOR: iPhone 18 Pro
     triggering:
       events:
         - push
@@ -39,7 +39,7 @@ workflows:
           xcodebuild test \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
-            -destination "platform=iOS Simulator,name=$SIMULATOR" \
+            -destination "platform=iOS Simulator,name=$SIMULATOR,OS=27.2" \
             -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
             -resultBundlePath "$CM_BUILD_DIR/OriveoStudio.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
