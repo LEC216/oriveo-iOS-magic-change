@@ -47,6 +47,3 @@ workflows:
     artifacts:
       - $CM_BUILD_DIR/OriveoStudio.xcresult
       - $CM_BUILD_DIR/DerivedData/Build/Products/**/*.app
-    publishing:
-      email:
-        recipients: []
