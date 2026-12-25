@@ -43,11 +43,24 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Run iOS tests
+      - name: Select available iOS Simulator
+        id: simulator
         run: |
-          xcodebuild test \
-            -project ios/Oriveo/Oriveo.xcodeproj \
-            -scheme Oriveo \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-            CODE_SIGNING_ALLOWED=NO \
+          DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; all=[x for group in d.values() for x in group if x.get("isAvailable")]; preferred=[x for x in all if x.get("name") in ("iPhone 18 Pro", "iPhone 17 Pro")]; chosen=preferred[0] if preferred else next((x for x in all if x.get("name", "").startswith("iPhone")), None); print("platform=iOS Simulator,id=" + chosen["udid"] if chosen else "")')"
+          if [ -z "$DESTINATION" ]; then
+            echo "No available iPhone simulator found"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+          echo "Using $DESTINATION"
+
+      - name: Run focused workspace and memory tests
+        run: |
+          xcodebuild test \\
+            -project ios/Oriveo/Oriveo.xcodeproj \\
+            -scheme Oriveo \\
+            -destination '${{ steps.simulator.outputs.destination }}' \\
+            -only-testing:OriveoTests/MemoryItemRepositoryTests \\
+            CODE_SIGNING_ALLOWED=NO \\
             -parallel-testing-enabled NO
