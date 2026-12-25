@@ -39,7 +39,7 @@ struct MemoryItemRepositoryTests {
     private static let legacyText = "  I live in Berlin.\n\nPrefer short answers.  "
 
 
-    @Test func workspaceProjectCRUDAndScopedMemoryCascade() throws {
+    @Test func workspaceProjectCRUDAndScopedMemoryCascade() async throws {
         let device = try Device(uid: "workspace-user", deviceId: "workspace-device", preferences: prefs(""))
         let store = WorkspaceProjectStore(dbPool: device.database.pool)
 
@@ -63,24 +63,23 @@ struct MemoryItemRepositoryTests {
         #expect(updated.name == "Oriveo Studio")
         #expect(updated.repositoryURL == "https://github.com/example/oriveo-studio")
 
-        // A project-scoped memory row must be removed by the project FK cascade.
-        try device.database.pool.write { db in
-            try db.execute(
-                sql: """
-                    INSERT INTO memory_item (id, status, payload, syncState, scopeType, scopeID)
-                    VALUES (?, 'active', '{}', 'pending', 'project', ?)
-                    """,
-                arguments: ["project-memory-fixture", project.id.uuidString.lowercased()]
-            )
-        }
+        // Move a valid memory item into the project namespace and prove the legacy public read path cannot see it.
+        let projectMemory = try await device.repository.create(kind: .fact, content: "Only this project may use this memory")
+        try device.repository.store.upsert(
+            [projectMemory],
+            syncState: .pending,
+            scope: .project(id: project.id.uuidString)
+        )
+        #expect(try device.repository.store.all().contains(where: { $0.id == projectMemory.id }) == false)
+        #expect(try device.repository.store.all(scope: .project(id: project.id.uuidString)).map(\.id) == [projectMemory.id])
         #expect(try device.database.pool.read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeID = ?", arguments: [project.id.uuidString.lowercased()])
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [project.id.uuidString.lowercased()])
         } == 1)
 
         try store.delete(id: project.id)
         #expect(try store.fetch(id: project.id) == nil)
         #expect(try device.database.pool.read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeID = ?", arguments: [project.id.uuidString.lowercased()])
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [project.id.uuidString.lowercased()])
         } == 0)
     }
 
