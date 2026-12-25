@@ -81,3 +81,22 @@
 - 项目实体、项目级记忆、公共聊天隔离尚未实现。
 - 本地项目 CRUD 存储层已添加；GitHub 项目集成、凭据引用及仓库操作尚未实现。
 - 已增加 iOS Simulator 构建/测试工作流；最新运行已排队，尚未取得构建结果，iOS 构建与 IPA 仍未验证。
+
+
+## ONNX Runtime SwiftPM 依赖恢复（2026-12-25）
+
+### 调查结论
+- Microsoft 上游 `microsoft/onnxruntime-swift-package-manager` 的 GitHub API、1.24.2 tag 和 raw Package.swift 在当前构建检查时均返回 404；因此不能直接从上游解析。
+- Microsoft 主 ONNX Runtime 仓库恢复公开，不代表 SwiftPM 专用仓库已恢复。
+- 找到第三方镜像 `pinweb/onnxruntime-swift-package-manager`。其 1.24.3 tag 指向 commit `3f09d46b11c7902189fee44756efe0c18d68a5cf`，README 声明源代码基于上游 1.24.2（commit `b7fb7f7`），仅调整二进制下载 URL。
+- 镜像 1.24.3 Release 的 ORT C 二进制资产 SHA-256 为 `f7100a992d2a8135168c8afd831e6a58b465349101982aa58b3e11d36e600b54`；Extensions 资产 SHA-256 为 `346522d1171d4c99cb0908fa8e4e9330a4a6aad39cd83ce36eb654437b33e6b5`。Release asset digest 与 Package.swift 声明一致；镜像 Release 说明这两个 checksum 来自 Microsoft 1.24.2 的 Package.swift。
+- 该镜像是第三方维护，并非 Microsoft 官方仓库；接入前保留了版本、commit、二进制 SHA-256 和来源说明，后续需在 CI 中验证实际下载及 Xcode package resolution。
+
+### 本轮修改
+- Xcode project package URL 改为 `https://github.com/pinweb/onnxruntime-swift-package-manager.git`，最低版本固定到 `1.24.3`。
+- `Package.resolved` 锁定 tag 1.24.3 对应 commit `3f09d46b11c7902189fee44756efe0c18d68a5cf`。
+- 未删除 ONNX Runtime、未改动应用层 ONNX API，也未更换推理引擎。
+
+### 验证状态
+- GitHub API 已确认镜像仓库公开、tag 和 Release 资产存在。
+- 尚未在 Codemagic 中实际完成 Swift Package 下载、checksum 校验和 iOS 编译；不得标记为构建通过。
