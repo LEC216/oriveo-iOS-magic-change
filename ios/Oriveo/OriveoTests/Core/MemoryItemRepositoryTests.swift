@@ -38,6 +38,52 @@ struct MemoryItemRepositoryTests {
 
     private static let legacyText = "  I live in Berlin.\n\nPrefer short answers.  "
 
+
+    @Test func workspaceProjectCRUDAndScopedMemoryCascade() throws {
+        let device = try Device(uid: "workspace-user", deviceId: "workspace-device", preferences: prefs(""))
+        let store = WorkspaceProjectStore(dbPool: device.database.pool)
+
+        let project = try store.create(
+            name: "  Oriveo App  ",
+            repositoryURL: "https://github.com/example/oriveo",
+            defaultBranch: " develop "
+        )
+        #expect(project.name == "Oriveo App")
+        #expect(project.defaultBranch == "develop")
+        #expect(try store.fetch(id: project.id) == project)
+        #expect(try store.fetchAll().map(\\.id) == [project.id])
+
+        try store.update(
+            id: project.id,
+            name: "Oriveo Studio",
+            repositoryURL: "https://github.com/example/oriveo-studio",
+            defaultBranch: "main"
+        )
+        let updated = try #require(try store.fetch(id: project.id))
+        #expect(updated.name == "Oriveo Studio")
+        #expect(updated.repositoryURL == "https://github.com/example/oriveo-studio")
+
+        // A project-scoped memory row must be removed by the project FK cascade.
+        try device.database.pool.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO memory_item (id, status, payload, syncState, scopeType, scopeID)
+                    VALUES (?, 'active', '{}', 'pending', 'project', ?)
+                    """,
+                arguments: ["project-memory-fixture", project.id.uuidString.lowercased()]
+            )
+        }
+        #expect(try device.database.pool.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeID = ?", arguments: [project.id.uuidString.lowercased()])
+        } == 1)
+
+        try store.delete(id: project.id)
+        #expect(try store.fetch(id: project.id) == nil)
+        #expect(try device.database.pool.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeID = ?", arguments: [project.id.uuidString.lowercased()])
+        } == 0)
+    }
+
     private func prefs(_ text: String, digest: String? = nil, antiForget: String = "") -> AppPreference {
         AppPreference(
             theme: .dark,
@@ -55,6 +101,8 @@ struct MemoryItemRepositoryTests {
         try await device.database.pool.read { (db: Database) throws -> Void in
             #expect(try db.tableExists(MemoryItemStore.table))
             #expect(try db.columns(in: MemoryItemStore.table).map(\.name).contains("syncState"))
+            #expect(try db.columns(in: MemoryItemStore.table).map(\.name).contains("scopeType"))
+            #expect(try db.columns(in: MemoryItemStore.table).map(\.name).contains("scopeID"))
         }
 
         try await device.repository.reconcileLegacy()
