@@ -617,10 +617,10 @@
 		};
 		D40000032F70000100000001 /* XCRemoteSwiftPackageReference "onnxruntime-swift-package-manager" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/microsoft/onnxruntime-swift-package-manager.git";
+			repositoryURL = "https://github.com/pinweb/onnxruntime-swift-package-manager.git";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 1.24.2;
+				minimumVersion = 1.24.3;
 			};
 		};
 		F70000022FB0000100000001 /* XCRemoteSwiftPackageReference "SwiftMath" */ = {
