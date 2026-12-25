@@ -1,0 +1,54 @@
+workflows:
+  oriveo-studio-ios:
+    name: Oriveo Studio iOS
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Oriveo App Store Connect
+    environment:
+      xcode: latest
+      vars:
+        PROJECT: ios/Oriveo/Oriveo.xcodeproj
+        SCHEME: Oriveo
+        SIMULATOR: iPhone 17 Pro
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: "redesign/oriveo-studio-ios"
+          include: true
+          source: true
+    scripts:
+      - name: Show build environment
+        script: |
+          xcodebuild -version
+          xcrun simctl list devices available
+      - name: Resolve Swift packages
+        script: |
+          xcodebuild -resolvePackageDependencies \
+            -project "$PROJECT" \
+            -scheme "$SCHEME"
+      - name: Build iOS Simulator
+        script: |
+          xcodebuild build \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Run iOS unit tests
+        script: |
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,name=$SIMULATOR" \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            -resultBundlePath "$CM_BUILD_DIR/OriveoStudio.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            -parallel-testing-enabled NO
+    artifacts:
+      - $CM_BUILD_DIR/OriveoStudio.xcresult
+      - $CM_BUILD_DIR/DerivedData/Build/Products/**/*.app
+    publishing:
+      email:
+        recipients: []
