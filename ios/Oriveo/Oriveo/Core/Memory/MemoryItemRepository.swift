@@ -15,7 +15,7 @@ nonisolated enum MemoryItemScope: Hashable, Sendable {
     var storageType: String {
         switch self {
         case .publicScope: "public"
-        case .project: "project"
+        case .project(_): "project"
         }
     }
 
@@ -159,7 +159,7 @@ final class MemoryItemStore: @unchecked Sendable {
 
     /// Calls back whenever items change (first with the current full set, including tombstones), on the main queue.
     nonisolated func observe(_ onChange: @escaping @MainActor ([MemoryItem]) -> Void) -> AnyDatabaseCancellable {
-        ValueObservation.tracking { db in try Self.fetchAll(db) }
+        ValueObservation.tracking { db in try Self.fetchAll(db, scope: .publicScope) }
             .start(
                 in: dbPool,
                 scheduling: .async(onQueue: .main),
