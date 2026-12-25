@@ -72,6 +72,9 @@ struct MemoryItemRepositoryTests {
         )
         #expect(try device.repository.store.all().contains(where: { $0.id == projectMemory.id }) == false)
         #expect(try device.repository.store.all(scope: .project(id: project.id.uuidString)).map(\.id) == [projectMemory.id])
+        #expect(try device.repository.store.item(id: projectMemory.id) == nil)
+        #expect(try device.repository.store.item(id: projectMemory.id, scope: .project(id: project.id.uuidString))?.id == projectMemory.id)
+        #expect(try device.repository.store.pendingItems().contains(where: { $0.id == projectMemory.id }) == false)
         #expect(try device.database.pool.read { db in
             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [project.id.uuidString.lowercased()])
         } == 1)
