@@ -158,8 +158,11 @@ final class MemoryItemStore: @unchecked Sendable {
     }
 
     /// Calls back whenever items change (first with the current full set, including tombstones), on the main queue.
-    nonisolated func observe(_ onChange: @escaping @MainActor ([MemoryItem]) -> Void) -> AnyDatabaseCancellable {
-        ValueObservation.tracking { db in try Self.fetchAll(db, scope: .publicScope) }
+    nonisolated func observe(
+        scope: MemoryItemScope = .publicScope,
+        _ onChange: @escaping @MainActor ([MemoryItem]) -> Void
+    ) -> AnyDatabaseCancellable {
+        ValueObservation.tracking { db in try Self.fetchAll(db, scope: scope) }
             .start(
                 in: dbPool,
                 scheduling: .async(onQueue: .main),
