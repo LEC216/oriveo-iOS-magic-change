@@ -7,6 +7,26 @@ import OriveoProviderKit
 // with all rules coming from the ProviderKit `MemoryItems` pure functions; the legacy memoryText field is dual-written by the repository, and a
 // memoryText changed by an older build is folded back into items by reconcileLegacy. Local writes are marked pending.
 
+/// The namespace in which a memory item is visible. Public memory is the legacy/default scope.
+nonisolated enum MemoryItemScope: Hashable, Sendable {
+    case publicScope
+    case project(id: String)
+
+    var storageType: String {
+        switch self {
+        case .publicScope: "public"
+        case .project: "project"
+        }
+    }
+
+    var storageID: String? {
+        switch self {
+        case .publicScope: nil
+        case .project(let id): id.lowercased()
+        }
+    }
+}
+
 /// Push state of an item: pending when it was written locally and has not been pushed successfully yet.
 nonisolated enum MemoryItemSyncState: String, Hashable, Sendable {
     case synced
@@ -48,15 +68,26 @@ final class MemoryItemStore: @unchecked Sendable {
         (try? DatabaseManager.shared.openIfNeeded(for: uid)).map { MemoryItemStore(dbPool: $0) }
     }
 
-    /// All items (including tombstones); corrupt rows are skipped.
+    /// Public-scope items only (including tombstones); project memory is never returned by the legacy read path.
     nonisolated func all() throws -> [MemoryItem] {
-        try dbPool.read { db in try Self.fetchAll(db) }
+        try all(scope: .publicScope)
+    }
+
+    nonisolated func all(scope: MemoryItemScope) throws -> [MemoryItem] {
+        try dbPool.read { db in try Self.fetchAll(db, scope: scope) }
     }
 
     nonisolated func item(id: String) throws -> MemoryItem? {
+        try item(id: id, scope: .publicScope)
+    }
+
+    nonisolated func item(id: String, scope: MemoryItemScope) throws -> MemoryItem? {
         try dbPool.read { db in
-            try Row.fetchOne(db, sql: "SELECT payload FROM \(Self.table) WHERE id = ?", arguments: [id.lowercased()])
-                .flatMap(Self.item(from:))
+            try Row.fetchOne(
+                db,
+                sql: "SELECT payload FROM \(Self.table) WHERE id = ? AND scopeType = ? AND scopeID IS ?",
+                arguments: [id.lowercased(), scope.storageType, scope.storageID]
+            ).flatMap(Self.item(from:))
         }
     }
 
@@ -65,7 +96,7 @@ final class MemoryItemStore: @unchecked Sendable {
         try dbPool.read { db in
             try Row.fetchAll(
                 db,
-                sql: "SELECT payload FROM \(Self.table) WHERE syncState = ? ORDER BY id ASC",
+                sql: "SELECT payload FROM \(Self.table) WHERE syncState = ? AND scopeType = 'public' AND scopeID IS NULL ORDER BY id ASC",
                 arguments: [MemoryItemSyncState.pending.rawValue]
             ).compactMap(Self.item(from:))
         }
@@ -73,7 +104,7 @@ final class MemoryItemStore: @unchecked Sendable {
 
     nonisolated func syncState(id: String) throws -> MemoryItemSyncState? {
         try dbPool.read { db in
-            try String.fetchOne(db, sql: "SELECT syncState FROM \(Self.table) WHERE id = ?", arguments: [id.lowercased()])
+            try String.fetchOne(db, sql: "SELECT syncState FROM \(Self.table) WHERE id = ? AND scopeType = 'public' AND scopeID IS NULL", arguments: [id.lowercased()])
                 .flatMap(MemoryItemSyncState.init(rawValue:))
         }
     }
@@ -82,12 +113,13 @@ final class MemoryItemStore: @unchecked Sendable {
     nonisolated func upsert(
         _ items: [MemoryItem],
         syncState: MemoryItemSyncState,
+        scope: MemoryItemScope = .publicScope,
         alongside: (@Sendable (Database) throws -> Void)? = nil
     ) throws {
         guard !items.isEmpty else { return }
         try dbPool.write { db in
             for item in items {
-                try Self.write(item, syncState: syncState, replace: true, in: db)
+                try Self.write(item, syncState: syncState, scope: scope, replace: true, in: db)
             }
             try alongside?(db)
         }
@@ -96,12 +128,16 @@ final class MemoryItemStore: @unchecked Sendable {
 
     /// create-if-absent: a row with the same id is left untouched; returns the items actually written.
     @discardableResult
-    nonisolated func insertIfAbsent(_ items: [MemoryItem], syncState: MemoryItemSyncState) throws -> [MemoryItem] {
+    nonisolated func insertIfAbsent(
+        _ items: [MemoryItem],
+        syncState: MemoryItemSyncState,
+        scope: MemoryItemScope = .publicScope
+    ) throws -> [MemoryItem] {
         guard !items.isEmpty else { return [] }
         let inserted = try dbPool.write { db -> [MemoryItem] in
             var inserted: [MemoryItem] = []
             for item in items {
-                if try Self.write(item, syncState: syncState, replace: false, in: db) {
+                if try Self.write(item, syncState: syncState, scope: scope, replace: false, in: db) {
                     inserted.append(MemoryItems.canonical(item))
                 }
             }
@@ -114,7 +150,7 @@ final class MemoryItemStore: @unchecked Sendable {
     nonisolated func setSyncState(_ syncState: MemoryItemSyncState, id: String) throws {
         try dbPool.write { db in
             try db.execute(
-                sql: "UPDATE \(Self.table) SET syncState = ? WHERE id = ?",
+                sql: "UPDATE \(Self.table) SET syncState = ? WHERE id = ? AND scopeType = 'public' AND scopeID IS NULL",
                 arguments: [syncState.rawValue, id.lowercased()]
             )
         }
@@ -134,20 +170,24 @@ final class MemoryItemStore: @unchecked Sendable {
 
     @discardableResult
     private nonisolated static func write(
-        _ item: MemoryItem, syncState: MemoryItemSyncState, replace: Bool, in db: Database
+        _ item: MemoryItem, syncState: MemoryItemSyncState, scope: MemoryItemScope, replace: Bool, in db: Database
     ) throws -> Bool {
         let canonical = MemoryItems.canonical(item)
         let payload = String(decoding: try JSONEncoder().encode(canonical), as: UTF8.self)
         let verb = replace ? "INSERT OR REPLACE" : "INSERT OR IGNORE"
         try db.execute(
-            sql: "\(verb) INTO \(table) (id, status, payload, syncState) VALUES (?, ?, ?, ?)",
-            arguments: [canonical.id, canonical.status.rawValue, payload, syncState.rawValue]
+            sql: "\(verb) INTO \(table) (id, status, payload, syncState, scopeType, scopeID) VALUES (?, ?, ?, ?, ?, ?)",
+            arguments: [canonical.id, canonical.status.rawValue, payload, syncState.rawValue, scope.storageType, scope.storageID]
         )
         return db.changesCount > 0
     }
 
-    private nonisolated static func fetchAll(_ db: Database) throws -> [MemoryItem] {
-        try Row.fetchAll(db, sql: "SELECT payload FROM \(table) ORDER BY id ASC").compactMap(item(from:))
+    private nonisolated static func fetchAll(_ db: Database, scope: MemoryItemScope) throws -> [MemoryItem] {
+        try Row.fetchAll(
+            db,
+            sql: "SELECT payload FROM \(table) WHERE scopeType = ? AND scopeID IS ? ORDER BY id ASC",
+            arguments: [scope.storageType, scope.storageID]
+        ).compactMap(item(from:))
     }
 
     private nonisolated static func item(from row: Row) -> MemoryItem? {
