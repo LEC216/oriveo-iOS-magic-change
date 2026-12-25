@@ -1,6 +1,13 @@
 name: iOS
 
 on:
+  push:
+    branches:
+      - 'redesign/**'
+    paths:
+      - 'ios/**'
+      - 'shared/**'
+      - '.github/workflows/ios.yml'
   workflow_dispatch:
 
 concurrency:
