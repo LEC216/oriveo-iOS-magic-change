@@ -311,6 +311,7 @@ enum DatabaseSchema {
             try db.execute(sql: """
                 ALTER TABLE conversation
                 ADD COLUMN projectID TEXT REFERENCES workspace_project(id) ON DELETE CASCADE
+                CHECK ((scope = 'public' AND projectID IS NULL) OR (scope = 'project' AND projectID IS NOT NULL))
                 """)
             try db.execute(sql: """
                 CREATE INDEX idx_conversation_scope_project
@@ -327,6 +328,7 @@ enum DatabaseSchema {
             try db.execute(sql: """
                 ALTER TABLE memory_item
                 ADD COLUMN scopeID TEXT REFERENCES workspace_project(id) ON DELETE CASCADE
+                CHECK ((scopeType = 'public' AND scopeID IS NULL) OR (scopeType = 'project' AND scopeID IS NOT NULL))
                 """)
             try db.execute(sql: """
                 CREATE INDEX idx_memory_item_scope
