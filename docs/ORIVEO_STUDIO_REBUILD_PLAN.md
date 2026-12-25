@@ -62,6 +62,11 @@
 
 ## 当前已完成
 
+- 数据库迁移 v49：新增本地 workspace_project 表，并为 conversation 增加 public/project scope 与 projectID 外键；旧会话安全默认为 public。
+- 数据库迁移 v50：为 memory_item 增加 public/project scope 与 projectID 外键；旧记忆安全默认为 public。
+- 数据库 CHECK 约束拒绝不完整的 scope/projectID 组合；删除项目会级联清理该项目会话与项目记忆。
+- 新增 WorkspaceProjectStore：本地项目列表、创建、更新、删除；模型不保存 GitHub Token。
+
 - 创建并使用分支 `redesign/oriveo-studio-ios`，不直接修改 main。
 - iOS `Info.plist` 已增加桌面显示名称 `Oriveo Studio`。
 - Bundle Identifier 保持 `ai.oriveo.community`。
@@ -71,5 +76,5 @@
 - AppIcon 三种外观资源已替换为白底黑色 E 图标（当前先共用同一版图稿）。
 - 新工作台 UI 尚未实现。
 - 项目实体、项目级记忆、公共聊天隔离尚未实现。
-- GitHub 项目集成尚未实现。
-- 已增加 iOS Simulator 构建/测试工作流；当前尚未取得该工作流的执行结果，iOS 构建与 IPA 仍未验证。
+- 本地项目 CRUD 存储层已添加；GitHub 项目集成、凭据引用及仓库操作尚未实现。
+- 已增加 iOS Simulator 构建/测试工作流；最新运行已排队，尚未取得构建结果，iOS 构建与 IPA 仍未验证。
