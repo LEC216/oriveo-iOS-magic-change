@@ -75,15 +75,18 @@ struct MemoryItemRepositoryTests {
         #expect(try device.repository.store.item(id: projectMemory.id) == nil)
         #expect(try device.repository.store.item(id: projectMemory.id, scope: .project(id: project.id.uuidString))?.id == projectMemory.id)
         #expect(try device.repository.store.pendingItems().contains(where: { $0.id == projectMemory.id }) == false)
-        #expect(try device.database.pool.read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [project.id.uuidString.lowercased()])
-        } == 1)
+        let projectID = project.id.uuidString.lowercased()
+        let beforeDeleteCount = try await device.database.pool.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [projectID])
+        }
+        #expect(beforeDeleteCount == 1)
 
         try store.delete(id: project.id)
         #expect(try store.fetch(id: project.id) == nil)
-        #expect(try device.database.pool.read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [project.id.uuidString.lowercased()])
-        } == 0)
+        let afterDeleteCount = try await device.database.pool.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM memory_item WHERE scopeType = 'project' AND scopeID = ?", arguments: [projectID])
+        }
+        #expect(afterDeleteCount == 0)
     }
 
     private func prefs(_ text: String, digest: String? = nil, antiForget: String = "") -> AppPreference {
