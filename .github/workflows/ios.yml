@@ -1,0 +1,57 @@
+name: iOS
+
+on:
+  push:
+    branches:
+      - "redesign/**"
+    paths:
+      - "ios/**"
+      - "shared/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "shared/**"
+      - ".github/workflows/ios.yml"
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test iOS
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project ios/Oriveo/Oriveo.xcodeproj \
+            -scheme Oriveo
+
+      - name: Build iOS Simulator
+        run: |
+          xcodebuild build \
+            -project ios/Oriveo/Oriveo.xcodeproj \
+            -scheme Oriveo \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run iOS tests
+        run: |
+          xcodebuild test \
+            -project ios/Oriveo/Oriveo.xcodeproj \
+            -scheme Oriveo \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            CODE_SIGNING_ALLOWED=NO \
+            -parallel-testing-enabled NO
