@@ -1,18 +1,7 @@
 name: iOS
 
 on:
-  push:
-    branches:
-      - "redesign/**"
-    paths:
-      - "ios/**"
-      - "shared/**"
-      - ".github/workflows/ios.yml"
-  pull_request:
-    paths:
-      - "ios/**"
-      - "shared/**"
-      - ".github/workflows/ios.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ios-${{ github.workflow }}-${{ github.ref }}
