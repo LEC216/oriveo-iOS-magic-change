@@ -259,6 +259,7 @@ struct HomeView: View {
 
     /// Data source for the home voice dock: after handover it freezes at the home state from before the handover and no longer subscribes to the controller.
     @State private var heroVoiceFeeds = HomeVoiceBarFeedCache()
+    @State private var isWorkspaceProjectsPresented = false
     @State private var isSearching = false
     @State private var searchText = ""
     /// Search field focus (after ⌘F expands it, typing works right away).
@@ -605,6 +606,9 @@ struct HomeView: View {
                 .environment(appState)
         }
         .realtimeMigrationAlert($realtimeMigrationPrompt, onAnswer: answerRealtimeMigration)
+        .sheet(isPresented: $isWorkspaceProjectsPresented) {
+            WorkspaceProjectsSheet(partitionUID: appState.sessionPartitionUID)
+        }
         // Re-read when the catalog revision changes (catalog arrives / content changes); on the first page entry the refresh that is in flight with the snapshot draws the conclusion (same as the chat page).
         .task(id: appState.realtimeVoiceCatalogRevision) {
             let snapshot = ReadAloudCatalogSnapshot.shared
@@ -861,6 +865,18 @@ struct HomeView: View {
                     isSearching.toggle()
                     if !isSearching { searchText = "" }
                 }
+            }
+
+            Rectangle()
+                .fill(AuroraTheme.Colors.chromeDivider)
+                .frame(width: 1, height: 16)
+                .accessibilityHidden(true)
+
+            headerCapsuleButton(
+                systemImage: "square.stack.3d.up",
+                accessibilityLabel: "Projects"
+            ) {
+                isWorkspaceProjectsPresented = true
             }
 
             Rectangle()
@@ -2280,4 +2296,185 @@ extension RealtimeVoiceFailure {
         ),
         copyArgValue: nil
     )
+}
+
+
+// MARK: - Workspace projects
+
+/// First usable project-management surface. Project records remain in the active local partition;
+/// repository credentials are intentionally not accepted or persisted by this screen.
+private struct WorkspaceProjectsSheet: View {
+    let partitionUID: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var projects: [WorkspaceProject] = []
+    @State private var projectName = ""
+    @State private var repositoryURL = ""
+    @State private var defaultBranch = "main"
+    @State private var editingProject: WorkspaceProject?
+    @State private var projectToDelete: WorkspaceProject?
+    @State private var showingEditor = false
+    @State private var errorMessage: String?
+
+    private var store: WorkspaceProjectStore? {
+        WorkspaceProjectStore.forPartition(partitionUID)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if projects.isEmpty {
+                    ContentUnavailableView(
+                        "No projects yet",
+                        systemImage: "square.stack.3d.up",
+                        description: Text("Create a project to keep its repository and future conversations together.")
+                    )
+                } else {
+                    List {
+                        ForEach(projects) { project in
+                            Button {
+                                beginEditing(project)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(project.name)
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    if let url = project.repositoryURL, !url.isEmpty {
+                                        Text(url)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    } else {
+                                        Text("No repository linked")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text("Branch · \(project.defaultBranch)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions {
+                                Button("Delete", role: .destructive) {
+                                    projectToDelete = project
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                }
+            }
+            .navigationTitle("Projects")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        beginCreating()
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("New project")
+                }
+            }
+            .alert(editingProject == nil ? "New project" : "Edit project", isPresented: $showingEditor) {
+                TextField("Project name", text: $projectName)
+                TextField("Repository URL (optional)", text: $repositoryURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Default branch", text: $defaultBranch)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Cancel", role: .cancel) { editingProject = nil }
+                Button("Save") { saveProject() }
+            } message: {
+                Text("GitHub access tokens will be added through secure Keychain storage in a later step. Do not paste a token here.")
+            }
+            .confirmationDialog(
+                "Delete project and its project conversations and memories?",
+                isPresented: Binding(
+                    get: { projectToDelete != nil },
+                    set: { if !$0 { projectToDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Delete project", role: .destructive) { deleteProject() }
+                Button("Cancel", role: .cancel) { projectToDelete = nil }
+            }
+            .alert("Could not save project", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+            .task { reload() }
+        }
+    }
+
+    private func beginCreating() {
+        editingProject = nil
+        projectName = ""
+        repositoryURL = ""
+        defaultBranch = "main"
+        showingEditor = true
+    }
+
+    private func beginEditing(_ project: WorkspaceProject) {
+        editingProject = project
+        projectName = project.name
+        repositoryURL = project.repositoryURL ?? ""
+        defaultBranch = project.defaultBranch
+        showingEditor = true
+    }
+
+    private func saveProject() {
+        do {
+            guard let store else { throw WorkspaceProjectError.notFound }
+            if let editingProject {
+                try store.update(
+                    id: editingProject.id,
+                    name: projectName,
+                    repositoryURL: repositoryURL,
+                    defaultBranch: defaultBranch
+                )
+            } else {
+                _ = try store.create(
+                    name: projectName,
+                    repositoryURL: repositoryURL,
+                    defaultBranch: defaultBranch
+                )
+            }
+            editingProject = nil
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteProject() {
+        guard let project = projectToDelete else { return }
+        do {
+            guard let store else { throw WorkspaceProjectError.notFound }
+            try store.delete(id: project.id)
+            projectToDelete = nil
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func reload() {
+        do {
+            projects = try store?.fetchAll() ?? []
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 }
