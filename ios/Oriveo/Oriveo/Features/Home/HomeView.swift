@@ -2579,13 +2579,19 @@ private struct WorkspaceProjectDetailView: View {
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     reload()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .accessibilityLabel("Refresh project chats")
+                Button {
+                    _ = appState.startNewChat(inProject: project.id)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("New project chat")
             }
         }
         .task { reload() }
