@@ -52,6 +52,47 @@ final class WorkspaceProjectStore: @unchecked Sendable {
         }
     }
 
+    /// Lists only conversations belonging to this project. Public conversations are never returned.
+    func fetchConversations(projectID: UUID) throws -> [ConversationSummary] {
+        try dbPool.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT c.*
+                    FROM conversation c
+                    WHERE c.scope = 'project'
+                      AND c.projectID = ?
+                      AND c.deletedAt IS NULL
+                    ORDER BY c.updatedAt DESC, c.createdAt DESC, c.id DESC
+                    """,
+                arguments: [projectID.uuidString.lowercased()]
+            )
+            return rows.compactMap { row in
+                RecordMappers.summary(from: ConversationRecord(row: row))
+            }
+        }
+    }
+
+    /// Lists only public conversations. This is deliberately separate from project queries.
+    func fetchPublicConversations() throws -> [ConversationSummary] {
+        try dbPool.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT c.*
+                    FROM conversation c
+                    WHERE c.scope = 'public'
+                      AND c.projectID IS NULL
+                      AND c.deletedAt IS NULL
+                    ORDER BY c.updatedAt DESC, c.createdAt DESC, c.id DESC
+                    """
+            )
+            return rows.compactMap { row in
+                RecordMappers.summary(from: ConversationRecord(row: row))
+            }
+        }
+    }
+
     @discardableResult
     func create(name: String, repositoryURL: String? = nil, defaultBranch: String = "main") throws -> WorkspaceProject {
         let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
