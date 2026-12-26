@@ -79,7 +79,7 @@
 - AppIcon 三种外观资源已替换为白底黑色 E 图标（当前先共用同一版图稿）。
 - 新工作台 UI 尚未实现。
 - 项目实体、项目级记忆、公共聊天隔离尚未实现。
-- 本地项目 CRUD 存储层已添加；GitHub 项目集成、凭据引用及仓库操作尚未实现。
+- 本地项目 CRUD 存储层和 Home 顶部入口的项目管理 Sheet 已添加：可列出、新建、编辑、删除项目，并填写可选仓库 URL 与默认分支；项目数据保存在当前 session partition。GitHub 项目集成、Keychain 凭据引用及仓库操作尚未实现。
 - 已增加 iOS Simulator 构建/测试工作流；最新运行已排队，尚未取得构建结果，iOS 构建与 IPA 仍未验证。
 
 
@@ -108,3 +108,13 @@
 - Fixed to valid Swift key-path syntax `\.id` in commit `65ab403318e3290bf3c3bcd492eab745be620ffb`.
 - The log also contains numerous Swift concurrency/actor-isolation and minor unused-value warnings. They did not stop this run, but should be tracked and addressed before enabling Swift 6 language mode.
 - The test run ended with `TEST FAILED` because the test target did not compile; test cases did not execute. A fresh Codemagic run is required to verify the fix.
+
+## Workspace 项目管理 UI 第一轮（2026-12-26）
+- 在 Home 顶部动作胶囊增加 Projects 入口，打开项目管理 Sheet。
+- Sheet 支持项目列表、创建、编辑、删除；创建/编辑可填写名称、仓库 URL（选填）和默认分支。
+- 项目数据通过 `WorkspaceProjectStore.forPartition(appState.sessionPartitionUID)` 读写当前本地 session partition，不跨账户混用。
+- 删除操作二次确认，并沿用数据库外键级联清理项目会话和项目记忆。
+- 未提供 GitHub Token 输入框，避免在 Keychain 安全存储尚未实现前诱导用户输入令牌；后续接入安全凭据存储后再开放。
+- 修改文件：`ios/Oriveo/Oriveo/Features/Home/HomeView.swift`。
+- 提交：`709c17f937e896c994d2d5a2c0c8a2d34f961368`。
+- 验证：已通过 GitHub API 回读核对提交内容及 `sessionPartitionUID` 类型为 String；尚未执行 Xcode 编译/模拟器交互测试。
