@@ -126,3 +126,13 @@
 - Commit: `94eff8737d9650d90b8a428a027e2df0d26c37eb`.
 - Validation: source and migration constraints were inspected through GitHub; no Xcode build or runtime tests have been run for this change yet.
 - Still outstanding: project detail UI, creating/opening conversations inside a project, shared project-memory retrieval across its chats, and dedicated isolation tests for conversation queries.
+
+## Project detail and chat-list UI (2026-12-26)
+- Project rows now navigate into a dedicated project detail screen instead of opening the edit dialog on tap.
+- Project detail shows the repository URL, default branch, and a project-scoped conversation list.
+- Existing project conversations open through the public `AppState.openChat(conversationID:)` navigation entry point.
+- The detail screen uses the strict `fetchConversations(projectID:)` query; it does not display public conversations or conversations from other projects.
+- Project editing remains available from the project row's swipe action; deletion remains available with confirmation.
+- Commits: `6df2973edceaeb7da7dca7b337ce595ca82ebec1`, `4bd1070a44709323456d6ffaeb9215d90e199e37`.
+- Validation: source was re-read to verify navigation uses the public AppState API. Xcode compilation and runtime testing have not been run.
+- Outstanding: project-scoped conversation creation and assigning new chats to a project; this requires extending the existing conversation creation/persistence path, not calling the generic public new-chat flow.
