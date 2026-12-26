@@ -316,6 +316,8 @@ final class AppState {
     /// Instructions written in conversation settings while still a draft (no conversation yet), already normalized. On the first send they are written
     /// into the new object, saved, and then cleared; a new chat / switching conversations clears them. In memory only.
     var pendingDraftInstructions: String = ""
+    /// Project to assign to the next conversation created from the project-detail new-chat action.
+    @ObservationIgnored private var pendingWorkspaceProjectID: UUID?
     /// The conversation that should show the third-trim hint; written by ChatManager, reset to nil once the UI taps "New chat" / "Got it".
     var pendingCompactionHint: UUID?
     /// Conversations with an AI summary trim in progress; written by ChatManager, and the composer shows "Organizing" and a cancel button accordingly.
@@ -1852,6 +1854,17 @@ final class AppState {
         startNewChat()
     }
 
+    /// Opens the existing new-chat flow while marking its eventual first-send conversation as project-scoped.
+    @discardableResult
+    func startNewChat(inProject projectID: UUID) -> Bool {
+        guard WorkspaceProjectStore.forPartition(sessionPartitionUID)?.fetch(id: projectID) != nil else {
+            return false
+        }
+        let opened = startNewChat()
+        if opened { pendingWorkspaceProjectID = projectID }
+        return opened
+    }
+
     /// Returns whether the chat page was opened; false when routed to the connection detail or to adding a connection.
     @discardableResult
     func startNewChat(
@@ -1859,6 +1872,7 @@ final class AppState {
         preferredModelID: String? = nil,
         recordsLastUsed: Bool = true
     ) -> Bool {
+        pendingWorkspaceProjectID = nil
         pendingDraftInstructions = ""
         pendingNewChatModelPicker = false
         pendingNewChatProviderID = nil
@@ -2635,8 +2649,28 @@ final class AppState {
     func createConversationForFirstSend(provider: Provider, modelID: String) -> Conversation {
         let conversation = conversationForFirstSend(provider: provider, modelID: modelID)
         pendingDraftInstructions = ""
+        let projectID = pendingWorkspaceProjectID
+        pendingWorkspaceProjectID = nil
         upsertConversationProjection(conversation)
+        enqueueProjectConversationAttachment(conversation.id, projectID: projectID)
         return conversation
+    }
+
+    /// The projection write and scope update share the serial persistence queue, so the UPDATE
+    /// cannot race ahead of the INSERT. Failure leaves the conversation public rather than corrupting it.
+    private func enqueueProjectConversationAttachment(_ conversationID: UUID, projectID: UUID?) {
+        guard let projectID else { return }
+        let uid = boundPartitionUID
+        conversationPersistQueue.async(qos: .userInitiated) {
+            do {
+                guard let store = WorkspaceProjectStore.forPartition(uid) else {
+                    throw WorkspaceProjectError.notFound
+                }
+                try store.attachConversation(conversationID, to: projectID)
+            } catch {
+                NSLog("[Oriveo] Failed to attach conversation %@ to project %@: %@", conversationID.uuidString, projectID.uuidString, error.localizedDescription)
+            }
+        }
     }
 
     /// The conversation the first send will create (not saved): the opening plan of the home realtime session is assembled from its defaults.
