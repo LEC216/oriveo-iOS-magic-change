@@ -118,3 +118,11 @@
 - 修改文件：`ios/Oriveo/Oriveo/Features/Home/HomeView.swift`。
 - 提交：`709c17f937e896c994d2d5a2c0c8a2d34f961368`。
 - 验证：已通过 GitHub API 回读核对提交内容及 `sessionPartitionUID` 类型为 String；尚未执行 Xcode 编译/模拟器交互测试。
+
+## Project/public conversation query isolation (2026-12-26)
+- `WorkspaceProjectStore.fetchConversations(projectID:)` now returns only non-deleted conversations with `scope='project'` and the exact matching `projectID`.
+- `WorkspaceProjectStore.fetchPublicConversations()` now returns only non-deleted public conversations with `scope='public'` and NULL `projectID`.
+- The two query paths are deliberately separate; a public query cannot return project conversations and a project query cannot return public or another project's conversations.
+- Commit: `94eff8737d9650d90b8a428a027e2df0d26c37eb`.
+- Validation: source and migration constraints were inspected through GitHub; no Xcode build or runtime tests have been run for this change yet.
+- Still outstanding: project detail UI, creating/opening conversations inside a project, shared project-memory retrieval across its chats, and dedicated isolation tests for conversation queries.
