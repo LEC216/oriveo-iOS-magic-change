@@ -2537,7 +2537,7 @@ private struct WorkspaceProjectDetailView: View {
                 } else {
                     ForEach(conversations) { conversation in
                         Button {
-                            appState.presentChat(conversationID: conversation.id)
+                            appState.openChat(conversationID: conversation.id)
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(conversation.title.isEmpty ? "New Chat" : conversation.title)
