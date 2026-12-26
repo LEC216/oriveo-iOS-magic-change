@@ -136,3 +136,14 @@
 - Commits: `6df2973edceaeb7da7dca7b337ce595ca82ebec1`, `4bd1070a44709323456d6ffaeb9215d90e199e37`.
 - Validation: source was re-read to verify navigation uses the public AppState API. Xcode compilation and runtime testing have not been run.
 - Outstanding: project-scoped conversation creation and assigning new chats to a project; this requires extending the existing conversation creation/persistence path, not calling the generic public new-chat flow.
+
+## Project-scoped new chat flow (2026-12-26)
+- Added a plus action to the project detail toolbar; it opens the existing model/provider selection and ChatView flow.
+- Added `AppState.startNewChat(inProject:)`, which validates the project in the active session partition and marks only the next newly created conversation for that project.
+- First-send and realtime-voice conversation creation consume the pending project ID. Their conversation projection is enqueued first, then a scope update is enqueued on the same serial persistence queue, so the SQL update follows the insert.
+- `WorkspaceProjectStore.attachConversation(_:to:)` validates the project and updates only an unscoped public conversation; the database CHECK constraint and foreign key enforce valid project association.
+- Project chat list continues to use the exact project ID query. Public list remains restricted to `scope='public' AND projectID IS NULL`.
+- Commits: `841b9ead2698b646b8786782b7474db7d9de16d7`, `51525fa2a1a71fdcc9dbe80b60158ddd34d2b873`, `6c6ffb2ce564f60543281742d0524d6de114ee28`, `a4310596f12373936f44edc2aa958feda6a4d53f`, `8a22e0c6b25cccdd676e39b4650e1e7a4849ac40`.
+- Validation: GitHub source re-read confirms project detail calls the new project-specific entry point, AppState consumes the project ID in first-send and realtime creation, and DB writes are serialized. Xcode build and runtime interaction tests have not been run.
+- Known limitation: if the user opens a project chat draft and abandons it without starting a send, the pending project marker remains until another generic new-chat flow resets it. This should be hardened with explicit draft cancellation/lifecycle cleanup.
+- Next: add project-scope memory to the actual memory retrieval/write pipeline (not just the repository), then implement project/public chat integration tests and draft lifecycle cleanup.
