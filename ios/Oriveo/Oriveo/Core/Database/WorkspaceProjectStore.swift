@@ -73,6 +73,29 @@ final class WorkspaceProjectStore: @unchecked Sendable {
         }
     }
 
+    /// Attaches a newly persisted conversation to this project. The database CHECK constraint
+    /// prevents a project-scoped conversation without a valid project reference.
+    func attachConversation(_ conversationID: UUID, to projectID: UUID) throws {
+        try dbPool.write { db in
+            guard try Bool.fetchOne(
+                db,
+                sql: "SELECT EXISTS(SELECT 1 FROM workspace_project WHERE id = ?)",
+                arguments: [projectID.uuidString.lowercased()]
+            ) == true else {
+                throw WorkspaceProjectError.notFound
+            }
+            try db.execute(
+                sql: """
+                    UPDATE conversation
+                    SET scope = 'project', projectID = ?
+                    WHERE id = ? AND scope = 'public' AND projectID IS NULL
+                    """,
+                arguments: [projectID.uuidString.lowercased(), conversationID.uuidString.lowercased()]
+            )
+            guard db.changesCount == 1 else { throw WorkspaceProjectError.conversationNotFound }
+        }
+    }
+
     /// Lists only public conversations. This is deliberately separate from project queries.
     func fetchPublicConversations() throws -> [ConversationSummary] {
         try dbPool.read { db in
@@ -199,4 +222,5 @@ final class WorkspaceProjectStore: @unchecked Sendable {
 enum WorkspaceProjectError: Error, Equatable {
     case emptyName
     case notFound
+    case conversationNotFound
 }
