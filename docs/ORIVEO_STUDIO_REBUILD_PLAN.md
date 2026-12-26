@@ -1,8 +1,8 @@
-# Oriveo Studio iOS 重构计划
+# LecStudio iOS 与 VPS 双端重构计划
 
 ## 已确认的产品决策
 
-- 产品显示名称：Oriveo Studio。
+- 产品显示名称：LecStudio。
 - Bundle Identifier 保持 `ai.oriveo.community`，不得修改。
 - 原有 URL Scheme、备份 UTI、Keychain 服务标识和多窗口活动标识保持兼容。
 - 全新视觉方向：现代 AI 工作台，简洁、易读，兼容浅色和深色模式。
@@ -71,7 +71,7 @@
 - 新增 WorkspaceProjectStore：本地项目列表、创建、更新、删除；模型不保存 GitHub Token。
 
 - 创建并使用分支 `redesign/oriveo-studio-ios`，不直接修改 main。
-- iOS `Info.plist` 已增加桌面显示名称 `Oriveo Studio`。
+- iOS `Info.plist` 已增加桌面显示名称 `LecStudio`。
 - Bundle Identifier 保持 `ai.oriveo.community`。
 
 ## 尚未完成 / 不得误报
@@ -147,3 +147,52 @@
 - Validation: GitHub source re-read confirms project detail calls the new project-specific entry point, AppState consumes the project ID in first-send and realtime creation, and DB writes are serialized. Xcode build and runtime interaction tests have not been run.
 - Known limitation: if the user opens a project chat draft and abandons it without starting a send, the pending project marker remains until another generic new-chat flow resets it. This should be hardened with explicit draft cancellation/lifecycle cleanup.
 - Next: add project-scope memory to the actual memory retrieval/write pipeline (not just the repository), then implement project/public chat integration tests and draft lifecycle cleanup.
+
+
+## LecStudio 产品方向调整（2026-12-26）
+
+### 产品定位
+- 产品正式名称：LecStudio。
+- iOS App 是手机端统一控制器，不承担 24 小时任务执行。
+- AI Agent、任务队列、模型路由、项目记忆、Git 工作区和持续执行循环均运行在用户的新加坡腾讯云 VPS。
+- iPhone 关闭、断网或 App 被系统挂起时，VPS 上已经接收的任务必须继续运行。
+- iOS 与 VPS 双线开发，使用版本化 HTTPS API 与 WebSocket 事件协议联调。
+
+### 模型策略
+- DeepSeek 官方 API 是第一阶段可无人值守调用的执行模型。
+- GPT-6.2 与 GPT-6.3 通过用户现有 ChatGPT 官方订阅额度使用；必须先验证官方允许的授权/产品接入路径，不能将订阅额度伪装成 API Key，也不能逆向或转发内部 Token。
+- 不使用 Codex 作为开发执行器。
+- 不假设 VPS 能以通用 API 方式调用 ChatGPT 订阅模型；在官方可用通道验证前，GPT 能力作为可插拔的人工/受支持工作入口。
+
+### 全新 VPS 环境
+- 用户确认 VPS 已重装系统，是全新环境；旧 Gateway、旧服务、旧凭据和旧配置一律视为不存在。
+- 首次部署必须先核实 OS、架构、磁盘、内存、网络和防火墙，再安装运行环境。
+- VPS 资源基线：2 vCPU / 4 GB RAM（如实际规格不同，以现场检查为准）。
+- 不执行破坏性重装或覆盖；先备份/检查再部署。
+- 不在仓库、镜像、日志或普通配置文件中保存 API Key、GitHub Token 或 ChatGPT 授权凭据。
+
+### 双端职责
+- iOS：工作台、项目/聊天管理、任务监控、模型状态、审批、远程暂停/恢复、通知与设置。
+- VPS：认证、项目与会话 API、任务调度、模型适配器、记忆隔离、Git 工作区、审查、提交、恢复和审计日志。
+- 所有任务状态和项目记忆以 VPS 持久化数据为准；iOS 本地缓存可重建，不作为后台执行的唯一数据源。
+
+### 精简原则
+- 不再将原 App 定义为 BYOK 本地直连模型客户端。
+- 保留成熟的聊天转录、流式渲染、Markdown/代码展示、附件 UI 和多窗口能力，逐步将数据源改为 VPS。
+- 原有本地 Provider 设置、模型目录、本地推理、MCP/Skills/Notes/Backup 等功能先盘点依赖关系；未完成迁移和兼容策略前不批量删除。
+- Bundle Identifier `ai.oriveo.community`、现有 URL Scheme、备份 UTI、Keychain 标识暂时保持兼容，避免登录、深链和数据迁移失效。
+
+### 实施里程碑
+1. 品牌与架构基线：显示名称 LecStudio；确定双端职责和版本化 API 契约。
+2. VPS 最小可运行服务：健康检查、认证骨架、配置校验、结构化日志、容器部署。
+3. DeepSeek Agent：安全密钥注入、任务队列、断点恢复、有限重试和人工停止。
+4. 项目/会话/记忆服务端化：项目隔离、公共空间隔离、跨聊天共享项目记忆。
+5. GitHub 工作区：每项目独立目录/分支、文件变更审计、独立审查、提交；危险操作需批准。
+6. GPT 官方订阅通道：只在确认官方授权政策和可用接口后接入。
+7. iOS 控制台重构：工作台、项目、任务、模型、设置；聊天视图复用成熟渲染组件。
+8. 双端联调与最终构建：用户要求在功能开发阶段不触发完整 iOS 构建，全部完成后集中编译验收。
+
+### 本轮执行
+- iOS `CFBundleDisplayName` 已改为 `LecStudio`。
+- Bundle Identifier、URL Scheme、数据库标识及备份格式保持不变。
+- 本轮不触发 GitHub Actions 或 Codemagic，不执行 iOS 编译。
