@@ -607,7 +607,7 @@ struct HomeView: View {
         }
         .realtimeMigrationAlert($realtimeMigrationPrompt, onAnswer: answerRealtimeMigration)
         .sheet(isPresented: $isWorkspaceProjectsPresented) {
-            WorkspaceProjectsSheet(partitionUID: appState.sessionPartitionUID)
+            WorkspaceProjectsSheet(partitionUID: appState.sessionPartitionUID, appState: appState)
         }
         // Re-read when the catalog revision changes (catalog arrives / content changes); on the first page entry the refresh that is in flight with the snapshot draws the conclusion (same as the chat page).
         .task(id: appState.realtimeVoiceCatalogRevision) {
@@ -2305,6 +2305,7 @@ extension RealtimeVoiceFailure {
 /// repository credentials are intentionally not accepted or persisted by this screen.
 private struct WorkspaceProjectsSheet: View {
     let partitionUID: String
+    let appState: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var projects: [WorkspaceProject] = []
     @State private var projectName = ""
@@ -2331,13 +2332,23 @@ private struct WorkspaceProjectsSheet: View {
                 } else {
                     List {
                         ForEach(projects) { project in
-                            Button {
-                                beginEditing(project)
+                            NavigationLink {
+                                WorkspaceProjectDetailView(
+                                    project: project,
+                                    partitionUID: partitionUID,
+                                    appState: appState
+                                )
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(project.name)
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(.primary)
+                                    HStack(spacing: 8) {
+                                        Text(project.name)
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Spacer(minLength: 8)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
                                     if let url = project.repositoryURL, !url.isEmpty {
                                         Text(url)
                                             .font(.caption)
@@ -2353,14 +2364,13 @@ private struct WorkspaceProjectsSheet: View {
                                         .foregroundStyle(.tertiary)
                                 }
                                 .padding(.vertical, 4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
                             .swipeActions {
                                 Button("Delete", role: .destructive) {
                                     projectToDelete = project
                                 }
+                                Button("Edit") { beginEditing(project) }
+                                    .tint(.gray)
                             }
                         }
                     }
@@ -2473,6 +2483,125 @@ private struct WorkspaceProjectsSheet: View {
     private func reload() {
         do {
             projects = try store?.fetchAll() ?? []
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+
+private struct WorkspaceProjectDetailView: View {
+    let project: WorkspaceProject
+    let partitionUID: String
+    let appState: AppState
+    @State private var conversations: [ConversationSummary] = []
+    @State private var errorMessage: String?
+
+    private var store: WorkspaceProjectStore? {
+        WorkspaceProjectStore.forPartition(partitionUID)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(project.name)
+                        .font(.title2.weight(.bold))
+                    if let repositoryURL = project.repositoryURL {
+                        Label(repositoryURL, systemImage: "chevron.left.forwardslash.chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    } else {
+                        Label("No repository linked", systemImage: "folder")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Label("Default branch · \(project.defaultBranch)", systemImage: "arrow.triangle.branch")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("Project")
+            }
+
+            Section {
+                if conversations.isEmpty {
+                    ContentUnavailableView(
+                        "No project chats yet",
+                        systemImage: "bubble.left.and.bubble.right",
+                        description: Text("Chats created in this project will appear here.")
+                    )
+                    .listRowBackground(Color.clear)
+                } else {
+                    ForEach(conversations) { conversation in
+                        Button {
+                            appState.presentChat(conversationID: conversation.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(conversation.title.isEmpty ? "New Chat" : conversation.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                if !conversation.previewText.isEmpty {
+                                    Text(conversation.previewText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                HStack(spacing: 8) {
+                                    Text(conversation.modelID)
+                                    Text("·")
+                                    Text(conversation.updatedAt, style: .relative)
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Project chats")
+                    Spacer()
+                    Text("\(conversations.count)")
+                        .foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Only conversations assigned to this project are shown. Public chats and other projects remain separate.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(project.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    reload()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .accessibilityLabel("Refresh project chats")
+            }
+        }
+        .task { reload() }
+        .alert("Could not load project chats", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func reload() {
+        do {
+            conversations = try store?.fetchConversations(projectID: project.id) ?? []
         } catch {
             errorMessage = error.localizedDescription
         }
