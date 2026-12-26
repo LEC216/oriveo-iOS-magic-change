@@ -1857,7 +1857,9 @@ final class AppState {
     /// Opens the existing new-chat flow while marking its eventual first-send conversation as project-scoped.
     @discardableResult
     func startNewChat(inProject projectID: UUID) -> Bool {
-        guard WorkspaceProjectStore.forPartition(sessionPartitionUID)?.fetch(id: projectID) != nil else {
+        guard let store = WorkspaceProjectStore.forPartition(sessionPartitionUID),
+              let existingProject = try? store.fetch(id: projectID),
+              existingProject != nil else {
             return false
         }
         let opened = startNewChat()
