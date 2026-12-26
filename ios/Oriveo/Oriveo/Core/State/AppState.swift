@@ -2697,7 +2697,10 @@ final class AppState {
             conversation.modelID = homeSelection.model
         }
         pendingDraftInstructions = ""
+        let projectID = pendingWorkspaceProjectID
+        pendingWorkspaceProjectID = nil
         upsertConversationProjection(conversation)
+        enqueueProjectConversationAttachment(conversation.id, projectID: projectID)
         presentChat(conversationID: conversation.id)
         return conversation.id
     }
